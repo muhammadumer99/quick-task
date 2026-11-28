@@ -1,12 +1,4 @@
 import {
-  createUserWithEmailAndPassword,
-  sendPasswordResetEmail,
-  signInWithEmailAndPassword,
-  signInWithPopup,
-  updateProfile,
-  User,
-} from 'firebase/auth';
-import {
   AlertCircle,
   ArrowLeft,
   CheckCircle2,
@@ -20,13 +12,19 @@ import {
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { FormEvent, useState } from 'react';
-import { auth, getAuthErrorMessage, googleProvider } from '../firebase';
+import {
+  loginLocalAccount,
+  loginWithGoogleDemo,
+  resetLocalPassword,
+  signUpLocalAccount,
+} from '../utils/auth';
+import { AuthUserSummary } from './Dashboard';
 
 export type AuthMode = 'login' | 'signup' | 'forgot';
 
 interface AuthScreenProps {
   initialMode?: AuthMode;
-  onAuthSuccess: (user: User) => void;
+  onAuthSuccess: (user: AuthUserSummary) => void;
 }
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -37,11 +35,12 @@ export function AuthScreen({
 }: AuthScreenProps) {
   const [mode, setMode] = useState<AuthMode>(initialMode);
 
-  // Shared & form fields
+  // Form fields
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
 
   // Visibility toggles
   const [showPassword, setShowPassword] = useState(false);
@@ -57,6 +56,7 @@ export function AuthScreen({
     email?: string;
     password?: string;
     confirmPassword?: string;
+    newPassword?: string;
   }>({});
 
   const switchMode = (nextMode: AuthMode) => {
@@ -66,6 +66,7 @@ export function AuthScreen({
     setFieldErrors({});
     setPassword('');
     setConfirmPassword('');
+    setNewPassword('');
     setShowPassword(false);
     setShowConfirmPassword(false);
   };
@@ -117,87 +118,81 @@ export function AuthScreen({
     } else if (!EMAIL_REGEX.test(email.trim())) {
       errors.email = 'Enter a valid email address.';
     }
+    if (!newPassword) {
+      errors.newPassword = 'New password is required.';
+    } else if (newPassword.length < 6) {
+      errors.newPassword = 'Password must be at least 6 characters.';
+    }
     setFieldErrors(errors);
     return Object.keys(errors).length === 0;
   };
 
-  const handleLoginSubmit = async (e: FormEvent) => {
+  const handleLoginSubmit = (e: FormEvent) => {
     e.preventDefault();
     setFormError('');
     setSuccessMessage('');
     if (!validateLogin()) return;
 
     setIsSubmitting(true);
-    try {
-      const credential = await signInWithEmailAndPassword(
-        auth,
-        email.trim(),
-        password
-      );
-      onAuthSuccess(credential.user);
-    } catch (error) {
-      setFormError(getAuthErrorMessage(error));
-    } finally {
+    window.setTimeout(() => {
+      const result = loginLocalAccount(email, password);
       setIsSubmitting(false);
-    }
+      if (result.ok) {
+        onAuthSuccess(result.user);
+      } else {
+        setFormError(result.error);
+      }
+    }, 250);
   };
 
-  const handleSignupSubmit = async (e: FormEvent) => {
+  const handleSignupSubmit = (e: FormEvent) => {
     e.preventDefault();
     setFormError('');
     setSuccessMessage('');
     if (!validateSignup()) return;
 
     setIsSubmitting(true);
-    try {
-      const credential = await createUserWithEmailAndPassword(
-        auth,
-        email.trim(),
-        password
-      );
-      await updateProfile(credential.user, {
-        displayName: fullName.trim(),
-      });
-      await credential.user.reload();
-      onAuthSuccess(auth.currentUser ?? credential.user);
-    } catch (error) {
-      setFormError(getAuthErrorMessage(error));
-    } finally {
+    window.setTimeout(() => {
+      const result = signUpLocalAccount(fullName, email, password);
       setIsSubmitting(false);
-    }
+      if (result.ok) {
+        onAuthSuccess(result.user);
+      } else {
+        setFormError(result.error);
+      }
+    }, 250);
   };
 
-  const handleForgotSubmit = async (e: FormEvent) => {
+  const handleForgotSubmit = (e: FormEvent) => {
     e.preventDefault();
     setFormError('');
     setSuccessMessage('');
     if (!validateForgot()) return;
 
     setIsSubmitting(true);
-    try {
-      await sendPasswordResetEmail(auth, email.trim());
-      setSuccessMessage(
-        `Password reset instructions have been sent to ${email.trim()}. Check your inbox and spam folder.`
-      );
-    } catch (error) {
-      setFormError(getAuthErrorMessage(error));
-    } finally {
+    window.setTimeout(() => {
+      const result = resetLocalPassword(email, newPassword);
       setIsSubmitting(false);
-    }
+      if (result.ok) {
+        setSuccessMessage(
+          'Your password has been updated. You can now log in with your new password.'
+        );
+        setNewPassword('');
+      } else {
+        setFormError(result.error);
+      }
+    }, 250);
   };
 
-  const handleGoogleSignIn = async () => {
+  const handleGoogleSignIn = () => {
     setFormError('');
     setSuccessMessage('');
     setIsGoogleLoading(true);
-    try {
-      const credential = await signInWithPopup(auth, googleProvider);
-      onAuthSuccess(credential.user);
-    } catch (error) {
-      setFormError(getAuthErrorMessage(error));
-    } finally {
+    window.setTimeout(() => {
+      const user = loginWithGoogleDemo();
       setIsGoogleLoading(false);
-    }
+      onAuthSuccess(user);
+    }, 250);
   };
 
   const busy = isSubmitting || isGoogleLoading;
@@ -298,8 +293,8 @@ export function AuthScreen({
                   {mode === 'login'
                     ? 'Enter your credentials to access your tasks.'
                     : mode === 'signup'
-                    ? 'Start organizing your daily tasks in seconds.'
-                    : 'Enter your account email and we will send a reset link.'}
+                    ? 'Create your local QuickTask account to get started.'
+                    : 'Enter your account email and choose a new password.'}
                 </p>
               </div>
 
@@ -639,6 +634,52 @@ export function AuthScreen({
                     )}
                   </div>
 
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="forgot-new-password"
+                      className="block text-xs font-semibold text-slate-700"
+                    >
+                      New password
+                    </label>
+                    <div className="relative">
+                      <Lock className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+                      <input
+                        id="forgot-new-password"
+                        type={showPassword ? 'text' : 'password'}
+                        autoComplete="new-password"
+                        value={newPassword}
+                        onChange={(e) => {
+                          setNewPassword(e.target.value);
+                          if (fieldErrors.newPassword) {
+                            setFieldErrors((prev) => ({
+                              ...prev,
+                              newPassword: undefined,
+                            }));
+                          }
+                        }}
+                        placeholder="At least 6 characters"
+                        className="w-full rounded-lg border border-slate-200 bg-white pl-10 pr-11 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/15 min-h-[44px]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((prev) => !prev)}
+                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                        className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex items-center justify-center h-9 w-9 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                      >
+                        {showPassword ? (
+                          <EyeOff className="h-4 w-4" />
+                        ) : (
+                          <Eye className="h-4 w-4" />
+                        )}
+                      </button>
+                    </div>
+                    {fieldErrors.newPassword && (
+                      <p className="text-xs text-red-600 font-medium">
+                        {fieldErrors.newPassword}
+                      </p>
+                    )}
+                  </div>
+
                   <button
                     type="submit"
                     disabled={busy}
@@ -648,7 +689,7 @@ export function AuthScreen({
                       <Loader2 className="h-4 w-4 animate-spin shrink-0" />
                     )}
                     <span>
-                      {isSubmitting ? 'Sending reset link...' : 'Send Reset Link'}
+                      {isSubmitting ? 'Updating password...' : 'Reset Password'}
                     </span>
                   </button>
                 </form>
@@ -705,7 +746,7 @@ export function AuthScreen({
                     )}
                     <span>
                       {isGoogleLoading
-                        ? 'Connecting to Google...'
+                        ? 'Signing in...'
                         : 'Continue with Google'}
                     </span>
                   </button>
