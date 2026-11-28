@@ -1,0 +1,6 @@
+{
+  "name": "QuickTask",
+  "description": "A modern, responsive Daily Task Manager with priorities, due dates, search, status filters, and Local Storage persistence.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
